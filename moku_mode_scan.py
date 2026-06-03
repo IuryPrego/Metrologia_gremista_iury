@@ -47,13 +47,13 @@ from moku.instruments import LockInAmp, MultiInstrument, WaveformGenerator
 MOKU_IP     = "192.168.###.###"   # ← IP do seu Moku:Go
 
 # Frequências
-F_REF       = 10e3                # Hz  — frequência de referência (demodulação do LIA)
-F_PZT       = F_REF / 2          # Hz  — modulação do PZT  (exatamente metade de f_ref)
-AMP_PZT     = 1                 # Vpp — amplitude do sinal de modulação
+F_REF       = 1300                # Hz  — frequência de referência (demodulação do LIA)
+F_PZT       = F_REF / 2           # Hz  — modulação do PZT  (exatamente metade de f_ref)
+AMP_PZT     = .8                  # Vpp — amplitude do sinal de modulação
 
 # Lock-in Amplifier
-LPF_BW      = 100.0               # Hz  — largura de banda do filtro passa-baixa
-LPF_SLOPE   = "Slope24dB"          # "Slope6dB" | "Slope12dB" | "Slope18dB" | "Slope24dB"
+LPF_BW      = 1.0                 # Hz  — largura de banda do filtro passa-baixa
+LPF_SLOPE   = "Slope24dB"         # "Slope6dB" | "Slope12dB" | "Slope18dB" | "Slope24dB"
 LIA_PHASE   = 0.0                 # graus — fase do oscilador de referência
 
 # Aquisição
@@ -62,7 +62,7 @@ N_SAMPLES   = 500                 # amostras por modo para calcular a média
 T_SETTLE    = 0.5                 # s    — pausa após cada troca de modo
 
 # Saída
-OUTPUT_FILE = Path(f"modos_{datetime.now():%Y%m%d_%H%M%S}.csv")
+OUTPUT_FILE = Path(f"data/modos_{datetime.now():%Y%m%d_%H%M%S}.csv")
 
 # ── Modos a varrer: lista de tuplas (slm, m, n) ──────
 MODOS = [
@@ -77,7 +77,6 @@ MODOS = [
     (slm, 8, 0),
     (slm, 9, 0),
     (slm, 10, 0)
-    # adicione quantos modos precisar
 ]
 
 
@@ -167,7 +166,7 @@ def main():
         # ── WaveformGenerator: sinal de modulação PZT ─
         wg.generate_waveform(
             channel=1,
-            type="Sine",
+            type="Ramp",
             frequency=F_PZT,
             amplitude=AMP_PZT,
         )
@@ -194,7 +193,7 @@ def main():
         with open(OUTPUT_FILE, "w", newline="") as csvfile:
             writer = csv.writer(csvfile)
             writer.writerow([
-                "timestamp", "slm", "m", "n",
+                "timestamp", "m", "n",
                 "X_V", "Y_V", "R_V",
                 "n_amostras", "f_ref_Hz", "f_pzt_Hz",
             ])
@@ -221,7 +220,7 @@ def main():
 
                 # 4. Salva linha no CSV
                 writer.writerow([
-                    ts, slm, m_ord, n_ord,
+                    ts, m_ord, n_ord,
                     f"{x:.8f}", y_str, f"{r:.8f}",
                     N_SAMPLES, F_REF, F_PZT,
                 ])
