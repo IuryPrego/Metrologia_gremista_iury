@@ -111,7 +111,7 @@ def main():
     from moku.instruments import LockInAmp, MultiInstrument, WaveformGenerator
     pm = PowerMeter(633)
     slm = SLMDisplay()
-    
+
     _xs = np.arange(slm.width) - slm.width//2
     _ys = np.arange(slm.height) - slm.height//2
     xx, yy = np.meshgrid(_xs, _ys)
@@ -144,7 +144,7 @@ def main():
     print("-" * 60)
     print("Calibrando intensidades...")
 
-    intensities = np.zeros()
+    intensities = np.zeros(len(MODOS))
     for i, (slm_dev, m_ord, n_ord) in enumerate(MODOS):
         label = f"HG({m_ord},{n_ord})"
         print(f"[{i+1:02d}/{len(MODOS)}] Modo {label}")
@@ -155,9 +155,8 @@ def main():
             intensities_cache[j] = pm.measure()
         intensities[i] = intensities_cache.mean()
     
-    print("Calibração finalizada!" \
-          f"{intensities:.2e}" \
-          "Remova o espelho!")
+    print("Calibração finalizada!","\nRemova o espelho!")
+    
     print('5s')
     time.sleep(1)
     print('4s')
