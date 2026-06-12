@@ -23,28 +23,20 @@ Conexões físicas:
     https://apis.liquidinstruments.com/api/moku-examples/python-api/
 """
 from slmcontrol import *
-import configparser
 import numpy as np
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 import csv
 import time
 from datetime import datetime
 from pathlib import Path
-
-slm = SLMDisplay()
-_xs = np.arange(slm.width) - slm.width//2
-_ys = np.arange(slm.height) - slm.height//2
-x, y = np.meshgrid(_xs, _ys)
-
-input = hg(x,y,0,0,3)
-
-from moku.instruments import LockInAmp, MultiInstrument, WaveformGenerator
+from EASYPM import *
 
 # ══════════════════════════════════════════════════════
 #  PARÂMETROS — ajuste antes de executar
 # ══════════════════════════════════════════════════════
 
-MOKU_IP     = "192.168.###.###"   # ← IP do seu Moku:Go
+mean_samples = 20
+MOKU_IP     = "[fe80::7269:79ff:feb9:50b8]" # ← IP do seu Moku:Go
 
 # Frequências
 F_REF       = 1300                # Hz  — frequência de referência (demodulação do LIA)
@@ -64,27 +56,12 @@ T_SETTLE    = 0.5                 # s    — pausa após cada troca de modo
 # Saída
 OUTPUT_FILE = Path(f"data/modos_{datetime.now():%Y%m%d_%H%M%S}.csv")
 
-# ── Modos a varrer: lista de tuplas (slm, m, n) ──────
-MODOS = [
-    (slm, 0, 0),
-    (slm, 1, 0),
-    (slm, 2, 0),
-    (slm, 3, 0),
-    (slm, 4, 0),
-    (slm, 5, 0),
-    (slm, 6, 0),
-    (slm, 7, 0),
-    (slm, 8, 0),
-    (slm, 9, 0),
-    (slm, 10, 0)
-]
-
 
 # ══════════════════════════════════════════════════════
 #  FUNÇÃO DE CONTROLE DO SLM  (substitua pelo seu código)
 # ══════════════════════════════════════════════════════
 
-def att_mode_hg(slm, m, n):
+def att_mode_hg(x,y,slm, m, n):
     """
     Aplica o modo Hermite-Gauss HG(m,n) no dispositivo identificado por `slm`.
     Substitua este stub pela sua implementação real (serial, USB, SDK do SLM, etc.).
@@ -107,27 +84,23 @@ def coletar_amostras(lia_inst, n_amostras, taxa):
     duracao = (n_amostras / taxa) * 1.2 + 1.0
     lia_inst.start_streaming(duration=duracao, rate=taxa)
 
-    buf_x, buf_y = [], []
+    buf_r = []
 
-    while len(buf_x) < n_amostras:
+    while len(buf_r) < n_amostras:
         data = lia_inst.get_stream_data()
         if data:
-            buf_x.extend(data.get("ch1", []))
-            buf_y.extend(data.get("ch2", []))
+            buf_r.extend(data.get("ch1", []))
 
     try:
         lia_inst.stop_streaming()
     except Exception:
         pass  # stream pode já ter encerrado naturalmente
 
-    buf_x = buf_x[:n_amostras]
-    buf_y = buf_y[:n_amostras] if buf_y else []
+    buf_r = buf_r[:n_amostras]
 
-    mean_x = sum(buf_x) / len(buf_x)
-    mean_y = sum(buf_y) / len(buf_y) if buf_y else None
-    mean_r = (mean_x**2 + (mean_y or 0.0)**2) ** 0.5
+    mean_r = sum(buf_r) / len(buf_r)
 
-    return mean_x, mean_y, mean_r
+    return mean_r
 
 
 # ══════════════════════════════════════════════════════
@@ -135,6 +108,31 @@ def coletar_amostras(lia_inst, n_amostras, taxa):
 # ══════════════════════════════════════════════════════
 
 def main():
+    from moku.instruments import LockInAmp, MultiInstrument, WaveformGenerator
+    pm = PowerMeter(633)
+    slm = SLMDisplay()
+    
+    _xs = np.arange(slm.width) - slm.width//2
+    _ys = np.arange(slm.height) - slm.height//2
+    xx, yy = np.meshgrid(_xs, _ys)
+
+    input = hg(xx,yy,0,0,3)
+
+    # ── Modos a varrer: lista de tuplas (slm, m, n) ──────
+    MODOS = [
+        (slm, 0, 0),
+        (slm, 1, 0),
+        (slm, 2, 0),
+        (slm, 3, 0),
+        (slm, 4, 0),
+        (slm, 5, 0),
+        (slm, 6, 0),
+        (slm, 7, 0),
+        (slm, 8, 0),
+        (slm, 9, 0),
+        (slm, 10, 0)
+    ]
+
     print("=" * 60)
     print("  Moku:Go — Varredura de Modos com Lock-in Amplifier")
     print("=" * 60)
@@ -144,6 +142,33 @@ def main():
     print(f"  Modos  : {len(MODOS)}")
     print(f"  Saída  : {OUTPUT_FILE}")
     print("-" * 60)
+    print("Calibrando intensidades...")
+
+    intensities = np.zeros()
+    for i, (slm_dev, m_ord, n_ord) in enumerate(MODOS):
+        label = f"HG({m_ord},{n_ord})"
+        print(f"[{i+1:02d}/{len(MODOS)}] Modo {label}")
+        att_mode_hg(xx,yy,slm_dev, m_ord, n_ord)
+
+        intensities_cache = np.zeros(mean_samples)
+        for j in range(mean_samples):
+            intensities_cache[j] = pm.measure()
+        intensities[i] = intensities_cache.mean()
+    
+    print("Calibração finalizada!" \
+          f"{intensities:.2e}" \
+          "Remova o espelho!")
+    print('5s')
+    time.sleep(1)
+    print('4s')
+    time.sleep(1)
+    print('3s')
+    time.sleep(1)
+    print('2s')
+    time.sleep(1)
+    print('1s')
+    time.sleep(1)
+    print('Iniciando Moku...')
 
     # ── Conecta ao Moku:Go em Multi-Instrument Mode ───
     m = MultiInstrument(MOKU_IP, platform_id=2, force_connect=True)
@@ -166,15 +191,15 @@ def main():
         # ── WaveformGenerator: sinal de modulação PZT ─
         wg.generate_waveform(
             channel=1,
-            type="Ramp",
+            type="Sine",
             frequency=F_PZT,
-            amplitude=AMP_PZT,
+            amplitude=AMP_PZT
         )
         print(f"[WG]  PZT: {F_PZT/1e3:.3f} kHz  {AMP_PZT} Vpp → Output1")
 
         # ── Lock-in Amplifier ──────────────────────────
         # Frontend: acoplamento DC, 1 MΩ, sem atenuação
-        lia.set_frontend(1, coupling="DC", impedance="1MOhm", attenuation="0dB")
+        m.set_frontend(channel=1, coupling='DC', impedance='1MOhm', attenuation='0dB')
 
         # Oscilador interno na frequência de referência
         lia.set_demodulation("Internal", frequency=F_REF, phase=LIA_PHASE)
@@ -184,8 +209,10 @@ def main():
 
         # Saídas: componente X → Output principal
         #         oscilador auxiliar → Output2 (referência de 500 mVpp para monitoria)
-        lia.set_outputs("X", "Aux")
+        lia.set_outputs("R", "Aux")
+        #lia.set_outputs("X", "Y")
         lia.set_aux_output(F_REF, 0.5)
+        lia.set_monitor(1, 'MainOutput')
 
         print(f"[LIA] Demodulação: {F_REF/1e3:.3f} kHz | LPF: {LPF_BW} Hz\n")
 
@@ -193,18 +220,17 @@ def main():
         with open(OUTPUT_FILE, "w", newline="") as csvfile:
             writer = csv.writer(csvfile)
             writer.writerow([
-                "timestamp", "m", "n",
-                "X_V", "Y_V", "R_V",
+                "timestamp", "m", "n","R_V",
                 "n_amostras", "f_ref_Hz", "f_pzt_Hz",
             ])
 
             # ── Loop principal: varre cada modo ────────
-            for idx, (slm, m_ord, n_ord) in enumerate(MODOS):
+            for idx, (slm_dev, m_ord, n_ord) in enumerate(MODOS):
                 label = f"HG({m_ord},{n_ord})"
                 print(f"[{idx+1:02d}/{len(MODOS)}] Modo {label}")
 
                 # 1. Aplica modo no SLM / modulador
-                att_mode_hg(slm, m_ord, n_ord)
+                att_mode_hg(xx,yy,slm_dev, m_ord, n_ord)
 
                 # 2. Aguarda estabilização óptica e mecânica
                 print(f"    Aguardando {T_SETTLE:.2f} s...")
@@ -212,16 +238,15 @@ def main():
 
                 # 3. Coleta amostras e extrai componente em f_ref
                 print(f"    Coletando {N_SAMPLES} amostras @ {STREAM_RATE:.0f} Sa/s...")
-                x, y, r = coletar_amostras(lia, N_SAMPLES, STREAM_RATE)
+                sig_r = coletar_amostras(lia, N_SAMPLES, STREAM_RATE)
 
                 ts = datetime.now().isoformat(timespec="milliseconds")
-                y_str = f"{y:.8f}" if y is not None else ""
-                print(f"    X = {x*1e3:+.4f} mV  |  R = {r*1e3:.4f} mV")
+                print(f"    R = {sig_r*1e3:.4f} mV")
 
                 # 4. Salva linha no CSV
                 writer.writerow([
                     ts, m_ord, n_ord,
-                    f"{x:.8f}", y_str, f"{r:.8f}",
+                    f"{sig_r:.8f}",
                     N_SAMPLES, F_REF, F_PZT,
                 ])
                 csvfile.flush()
@@ -239,4 +264,5 @@ def main():
 
 
 if __name__ == "__main__":
+    #import matplotlib.pyplot as plt
     main()
